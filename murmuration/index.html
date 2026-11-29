@@ -77,7 +77,7 @@ let phase = qs.has('t') ? +qs.get('t') : 0.02;
 const mix = (a, b, t) => [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)];
 const rgb = (c, a = 1) => `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
 
-let W, H, DPR, horizon, N, stars = [], reeds = [], hills = [];
+let W, H, DPR, horizon, wl, N, stars = [], reeds = [], hills = [];
 function skyState() {
   const p = ((phase % 1) + 1) % 1 * KEYS.length;
   const i = Math.floor(p), f = p - i, A = KEYS[i % KEYS.length], B = KEYS[(i + 1) % KEYS.length];
@@ -131,10 +131,27 @@ function drawSky(t) {
     bx.fillStyle = `rgba(236,240,255,${a})`; bx.beginPath(); bx.arc(mx, my, 20, 0, 6.283); bx.fill();
     bx.fillStyle = rgb(mix(s.top, s.mid, .5), a * .9); bx.beginPath(); bx.arc(mx + 7, my - 4, 18, 0, 6.283); bx.fill();
   }
-  // ground + reeds
-  const gc = [s.top[0] * .22, s.top[1] * .2, s.top[2] * .28];
-  bx.fillStyle = rgb(gc); bx.beginPath(); bx.moveTo(0, H);
-  hills.forEach((y, i) => bx.lineTo(i * 8, y)); bx.lineTo(W, H); bx.closePath(); bx.fill();
+  // water: the sky again, darker, with a glitter path under the sun or moon
+  const wg = bx.createLinearGradient(0, wl, 0, H);
+  wg.addColorStop(0, rgb(mix(s.hor, s.mid, .35), 1)); wg.addColorStop(.5, rgb(mix(s.mid, s.top, .5), 1)); wg.addColorStop(1, rgb(s.top, 1));
+  bx.fillStyle = wg; bx.fillRect(0, wl, W, H - wl);
+  bx.fillStyle = 'rgba(0,0,0,.28)'; bx.fillRect(0, wl, W, H - wl);
+  const lightX = p < .3 ? W * (.72 - p / .3 * .12) : W * (.18 + clamp((p - .42) / .53, 0, 1) * .6);
+  const lightA = p < .3 ? 1 - p / .3 * .8 : (p > .42 && p < .95 ? smooth(.42, .55, p) * (1 - smooth(.88, .95, p)) * .8 : 0);
+  if (lightA > .02) {
+    const sc = p < .3 ? [255, 222, 170] : [200, 214, 255];
+    for (let i = 0; i < 70; i++) {
+      const dy = (i + 1) / 70, yy = wl + dy * (H - wl), spread = 14 + dy * 120;
+      const ox = Math.sin(t * .9 + i * 2.1) * spread * .6 + Math.sin(i * 12.9) * spread * .5;
+      const len = 8 + dy * 60 * (.5 + .5 * Math.sin(t * 1.7 + i));
+      bx.fillStyle = rgb(sc, lightA * (.5 - dy * .35) * (.5 + .5 * Math.sin(t * 2.3 + i * 1.3)));
+      bx.fillRect(lightX + ox - len / 2, yy, len, 1.4);
+    }
+  }
+  // bank + reeds
+  const gc = [s.top[0] * .2, s.top[1] * .18, s.top[2] * .26];
+  bx.fillStyle = rgb(gc); bx.beginPath(); bx.moveTo(0, wl + 10);
+  hills.forEach((y, i) => bx.lineTo(i * 8, y)); bx.lineTo(W, wl + 10); bx.closePath(); bx.fill();
   bx.strokeStyle = rgb(gc); bx.lineWidth = 1.2; bx.beginPath();
   for (const r of reeds) {
     const gy = hills[Math.min(hills.length - 1, (r.x / 8) | 0)] + 3, sway = Math.sin(t * .8 + r.x * .05) * 2;
@@ -160,7 +177,7 @@ function init() {
 }
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 1.5);
-  W = innerWidth; H = innerHeight; horizon = H * .88;
+  W = innerWidth; H = innerHeight; horizon = H * .84; wl = horizon + 14;
   for (const c of [bg, fg]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
   bx.setTransform(DPR, 0, 0, DPR, 0, 0); fx.setTransform(DPR, 0, 0, DPR, 0, 0);
   build(); init();
@@ -210,7 +227,8 @@ function step(s, t) {
       vyi += (ay / n - vyi) * .07 * s + py / n * .0035 * s + fy_ * 1.6 * s;
     }
     // loners and the whole flock lean toward the attractor
-    const dxT = tx - xi, dyT = ty - yi, dT = Math.hypot(dxT, dyT) + 1, pull = (n < 4 ? .07 : .018) * s;
+    const lone = n < 4, ttx = lone ? cx : tx, tty = lone ? cy : ty;
+    const dxT = ttx - xi, dyT = tty - yi, dT = Math.hypot(dxT, dyT) + 1, pull = (lone ? .1 : .018) * s;
     vxi += dxT / dT * pull; vyi += dyT / dT * pull;
     // predators
     let hp = 0;
@@ -267,22 +285,27 @@ function draw(t, sky) {
   const k = smooth(.45, .8, sky.night);
   const base = [lerp(20, 205, k), lerp(14, 218, k), lerp(32, 255, k)];
   fx.lineCap = 'round';
-  // pass 1: calm birds. Pass 2: alarmed birds, brighter and longer.
-  fx.strokeStyle = rgb(base, .78); fx.lineWidth = 1.5; fx.beginPath();
-  for (let i = 0; i < N; i++) {
-    if (pan[i] > .22) continue;
-    const L = (1.7 + .45 * Math.sin(t * 15 + i * 1.7)) , X = x[i], Y = y[i];
-    fx.moveTo(X, Y); fx.lineTo(X - vx[i] * L, Y - vy[i] * L);
-  }
-  fx.stroke();
-  const hot = k > .5 ? [255, 190, 150] : [255, 232, 190];
-  fx.strokeStyle = rgb(k > .5 ? hot : [90, 30, 60], .9); fx.lineWidth = 1.9; fx.beginPath();
-  for (let i = 0; i < N; i++) {
-    if (pan[i] <= .22) continue;
-    const L = 2.3 + pan[i] * 1.8, X = x[i], Y = y[i];
-    fx.moveTo(X, Y); fx.lineTo(X - vx[i] * L, Y - vy[i] * L);
-  }
-  fx.stroke();
+  const hot = k > .5 ? [255, 190, 150] : [255, 232, 190], calm = rgb(base, .78), alarm = rgb(k > .5 ? hot : [90, 30, 60], .9);
+  const birds = (flip, am) => {
+    fx.globalAlpha = am;
+    fx.strokeStyle = calm; fx.lineWidth = 1.5; fx.beginPath();
+    for (let i = 0; i < N; i++) {
+      if (pan[i] > .22) continue;
+      const L = 1.7 + .45 * Math.sin(t * 15 + i * 1.7), X = x[i], Y = flip ? 2 * wl - y[i] : y[i], dy = flip ? -vy[i] : vy[i];
+      fx.moveTo(X, Y); fx.lineTo(X - vx[i] * L, Y - dy * L);
+    }
+    fx.stroke();
+    fx.strokeStyle = alarm; fx.lineWidth = 1.9; fx.beginPath();
+    for (let i = 0; i < N; i++) {
+      if (pan[i] <= .22) continue;
+      const L = 2.3 + pan[i] * 1.8, X = x[i], Y = flip ? 2 * wl - y[i] : y[i], dy = flip ? -vy[i] : vy[i];
+      fx.moveTo(X, Y); fx.lineTo(X - vx[i] * L, Y - dy * L);
+    }
+    fx.stroke();
+    fx.globalAlpha = 1;
+  };
+  fx.save(); fx.beginPath(); fx.rect(0, wl + 6, W, H); fx.clip(); birds(true, .3); fx.restore();
+  birds(false, 1);
   const hc = rgb(k > .5 ? [240, 244, 255] : [12, 8, 20], .95);
   if (falcon.on) {
     fx.strokeStyle = rgb(base, .25); fx.lineWidth = 1.2; fx.beginPath();

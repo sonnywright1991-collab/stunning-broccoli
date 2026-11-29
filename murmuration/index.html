@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Murmuration</title>
+<style>
+/* Layout: one full-bleed sky. Two canvases (sky, flock) plus a quiet HUD in the corners. */
+:root {
+  --ink: #f4e9dc;
+  --ink-dim: rgba(244, 233, 220, .62);
+  --night: #070a1c;
+  --chip: rgba(8, 10, 28, .38);
+  --display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--night); color: var(--ink); overflow: hidden; }
+body { font-family: var(--ui); -webkit-user-select: none; user-select: none; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#fg { cursor: none; }
+.veil { position: fixed; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,.38) 100%); }
+.hud { position: fixed; left: 0; right: 0; padding: 0 max(20px, env(safe-area-inset-left, 0px)); pointer-events: none; }
+.top { top: max(18px, env(safe-area-inset-top, 0px)); display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.bottom { bottom: max(16px, env(safe-area-inset-bottom, 0px)); display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+h1 { margin: 0; font: 300 clamp(1.5rem, 4vw, 2.4rem)/1 var(--display); letter-spacing: .01em; font-variation-settings: "SOFT" 100; text-shadow: 0 1px 18px rgba(0,0,0,.35); }
+.sub { margin: 6px 0 0; font-size: .72rem; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-dim); }
+.hint { font-size: .8rem; color: var(--ink-dim); max-width: 34ch; line-height: 1.45; transition: opacity 1.6s ease; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
+.hint.gone { opacity: 0; }
+.stats { font-size: .72rem; letter-spacing: .06em; color: var(--ink-dim); font-variant-numeric: tabular-nums; text-align: right; line-height: 1.6; }
+.btns { display: flex; gap: 8px; pointer-events: auto; }
+button { font: 500 .74rem var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); background: var(--chip);
+  border: 1px solid rgba(244,233,220,.22); border-radius: 999px; padding: 8px 14px; cursor: pointer; backdrop-filter: blur(6px); }
+button:hover { border-color: rgba(244,233,220,.6); }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+button[aria-pressed="true"] { background: rgba(244,233,220,.9); color: #14101c; }
+@media (max-width: 520px) { .stats { display: none; } }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300,0..100&family=Inter:wght@400;500&display=swap">
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="fg" aria-label="A flock of starlings moving across a dusk sky"></canvas>
+<div class="veil"></div>
+<div class="hud top">
+  <div><h1>Murmuration</h1><p class="sub" id="phase">golden hour</p></div>
+  <div class="btns"><button id="skip" type="button">Next light</button><button id="snd" type="button" aria-pressed="false">Sound</button></div>
+</div>
+<div class="hud bottom">
+  <div class="hint" id="hint">Move to hunt. Hold to strike. Leave it alone and a falcon will come by itself.</div>
+  <div class="stats" id="stats"></div>
+</div>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const bg = $('bg'), fg = $('fg');
+const bx = bg.getContext('2d'), fx = fg.getContext('2d');
+const qs = new URLSearchParams(location.search);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+// ---------- sky ----------
+const hex = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+const KEYS = [
+  { name: 'golden hour', top: '#34457a', mid: '#e0876a', hor: '#ffd48f', night: 0 },
+  { name: 'rose dusk',   top: '#2a2552', mid: '#b4527a', hor: '#ff9a6b', night: 0 },
+  { name: 'twilight',    top: '#0f1238', mid: '#3a2a6b', hor: '#c0507a', night: .25 },
+  { name: 'moonlight',   top: '#03051a', mid: '#0a1233', hor: '#1d2c5e', night: 1 },
+  { name: 'first light', top: '#1a2250', mid: '#6a5a9a', hor: '#f4a682', night: .3 },
+].map(k => ({ ...k, top: hex(k.top), mid: hex(k.mid), hor: hex(k.hor) }));
+const CYCLE = 150; // seconds for a full day-night loop
+let phase = qs.has('t') ? +qs.get('t') : 0.02;
+const mix = (a, b, t) => [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)];
+const rgb = (c, a = 1) => `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+
+let W, H, DPR, horizon, N, stars = [], reeds = [], hills = [];
+function skyState() {
+  const p = ((phase % 1) + 1) % 1 * KEYS.length;
+  const i = Math.floor(p), f = p - i, A = KEYS[i % KEYS.length], B = KEYS[(i + 1) % KEYS.length];
+  const e = smooth(0, 1, f);
+  return { top: mix(A.top, B.top, e), mid: mix(A.mid, B.mid, e), hor: mix(A.hor, B.hor, e),
+           night: lerp(A.night, B.night, e), name: f < .5 ? A.name : B.name };
+}
+function rand(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+function build() {
+  const r = rand(7);
+  stars = Array.from({ length: 260 }, () => ({ x: r(), y: r() * .8, s: .4 + r() * 1.1, p: r() * 6.28 }));
+  hills = [];
+  for (let x = 0; x <= W + 8; x += 8) {
+    const u = x / W;
+    hills.push(horizon + 6 - (Math.sin(u * 5 + 1) * 10 + Math.sin(u * 13) * 5 + Math.sin(u * 31 + 2) * 2.2) - 10);
+  }
+  reeds = Array.from({ length: Math.floor(W / 5) }, (_, i) => {
+    const x = r() * W; return { x, h: 18 + r() * 46, l: (r() - .5) * 14 };
+  });
+}
+
+function drawSky(t) {
+  const s = skyState();
+  const g = bx.createLinearGradient(0, 0, 0, horizon + 20);
+  g.addColorStop(0, rgb(s.top)); g.addColorStop(.55, rgb(s.mid)); g.addColorStop(1, rgb(s.hor));
+  bx.fillStyle = g; bx.fillRect(0, 0, W, H);
+  // stars
+  if (s.night > .02) {
+    for (const st of stars) {
+      const a = s.night * (.45 + .55 * Math.sin(t * 1.3 + st.p)) * (1 - st.y * .9);
+      bx.fillStyle = `rgba(230,236,255,${clamp(a, 0, 1)})`;
+      bx.fillRect(st.x * W, st.y * horizon, st.s, st.s);
+    }
+  }
+  // sun then moon
+  const p = ((phase % 1) + 1) % 1;
+  if (p < .3) {
+    const k = p / .3, sx = W * (.72 - k * .12), sy = horizon - 8 + k * k * 120;
+    const rg = bx.createRadialGradient(sx, sy, 0, sx, sy, H * .5);
+    rg.addColorStop(0, `rgba(255,214,150,${.55 * (1 - k)})`); rg.addColorStop(1, 'rgba(255,214,150,0)');
+    bx.fillStyle = rg; bx.fillRect(0, 0, W, H);
+    bx.fillStyle = `rgba(255,236,190,${1 - k * .6})`; bx.beginPath(); bx.arc(sx, sy, Math.min(W, H) * .045, 0, 6.283); bx.fill();
+  }
+  if (p > .42 && p < .95) {
+    const k = (p - .42) / .53, mx = W * (.18 + k * .6), my = horizon * (.78 - Math.sin(k * Math.PI) * .6);
+    const a = smooth(.42, .55, p) * (1 - smooth(.88, .95, p));
+    const rg = bx.createRadialGradient(mx, my, 0, mx, my, 150);
+    rg.addColorStop(0, `rgba(190,205,255,${.3 * a})`); rg.addColorStop(1, 'rgba(190,205,255,0)');
+    bx.fillStyle = rg; bx.fillRect(mx - 150, my - 150, 300, 300);
+    bx.fillStyle = `rgba(236,240,255,${a})`; bx.beginPath(); bx.arc(mx, my, 20, 0, 6.283); bx.fill();
+    bx.fillStyle = rgb(mix(s.top, s.mid, .5), a * .9); bx.beginPath(); bx.arc(mx + 7, my - 4, 18, 0, 6.283); bx.fill();
+  }
+  // ground + reeds
+  const gc = [s.top[0] * .22, s.top[1] * .2, s.top[2] * .28];
+  bx.fillStyle = rgb(gc); bx.beginPath(); bx.moveTo(0, H);
+  hills.forEach((y, i) => bx.lineTo(i * 8, y)); bx.lineTo(W, H); bx.closePath(); bx.fill();
+  bx.strokeStyle = rgb(gc); bx.lineWidth = 1.2; bx.beginPath();
+  for (const r of reeds) {
+    const gy = hills[Math.min(hills.length - 1, (r.x / 8) | 0)] + 3, sway = Math.sin(t * .8 + r.x * .05) * 2;
+    bx.moveTo(r.x, gy); bx.quadraticCurveTo(r.x + r.l * .4, gy - r.h * .6, r.x + r.l + sway, gy - r.h);
+  }
+  bx.stroke();
+  return s;
+}
+
+// ---------- flock ----------
+const CELL = 54, R2 = CELL * CELL, SEP2 = 15 * 15, PAN2 = 22 * 22, NMAX = 14;
+let x, y, vx, vy, pan, pan2, cols, rows, head, next;
+function init() {
+  N = clamp(Math.floor(W * H / 380), 800, 4200);
+  x = new Float32Array(N); y = new Float32Array(N); vx = new Float32Array(N); vy = new Float32Array(N);
+  pan = new Float32Array(N); pan2 = new Float32Array(N); next = new Int32Array(N);
+  cols = Math.ceil(W / CELL) + 1; rows = Math.ceil(H / CELL) + 1; head = new Int32Array(cols * rows);
+  for (let i = 0; i < N; i++) {
+    const a = Math.random() * 6.283, r = Math.pow(Math.random(), .6) * Math.min(W, H) * .22;
+    x[i] = W * .5 + Math.cos(a) * r * 1.6; y[i] = H * .4 + Math.sin(a) * r;
+    const d = .4 + Math.random() * .3; vx[i] = Math.cos(d) * 3; vy[i] = Math.sin(d) * 3 - 1;
+  }
+}
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = innerWidth; H = innerHeight; horizon = H * .88;
+  for (const c of [bg, fg]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  bx.setTransform(DPR, 0, 0, DPR, 0, 0); fx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  build(); init();
+}
+
+// hawks: [x, y, radius, strength, active]
+const ptr = { x: -999, y: -999, down: false, seen: false, last: 0 };
+const falcon = { on: false, x: 0, y: 0, vx: 0, vy: 0, nextAt: 7, trail: [] };
+let cx = 0, cy = 0, avgPan = 0, avgSpeed = 0;
+
+function step(s, t) {
+  head.fill(-1);
+  for (let i = 0; i < N; i++) {
+    const gx = clamp((x[i] / CELL) | 0, 0, cols - 1), gy = clamp((y[i] / CELL) | 0, 0, rows - 1), g = gy * cols + gx;
+    next[i] = head[g]; head[g] = i;
+  }
+  // roaming attractor gives the flock a destination, so it sweeps and folds
+  const tx = W * .5 + Math.sin(t * .23) * W * .34 + Math.sin(t * .51 + 1) * W * .08;
+  const ty = H * .42 + Math.sin(t * .31 + 2) * H * .2 + Math.cos(t * .17) * H * .06;
+  const hawks = [];
+  if (ptr.seen && (ptr.down || performance.now() - ptr.last < 2500)) hawks.push([ptr.x, ptr.y, ptr.down ? 210 : 120, ptr.down ? 1.3 : .7]);
+  if (falcon.on) hawks.push([falcon.x, falcon.y, 150, 1]);
+  let sx = 0, sy = 0, sp = 0, pp = 0;
+  for (let i = 0; i < N; i++) {
+    const xi = x[i], yi = y[i];
+    let vxi = vx[i], vyi = vy[i];
+    const gx = clamp((xi / CELL) | 0, 0, cols - 1), gy = clamp((yi / CELL) | 0, 0, rows - 1);
+    let n = 0, ax = 0, ay = 0, px = 0, py = 0, fx_ = 0, fy_ = 0, pm = 0;
+    outer:
+    for (let oy = gy - 1; oy <= gy + 1; oy++) {
+      if (oy < 0 || oy >= rows) continue;
+      for (let ox = gx - 1; ox <= gx + 1; ox++) {
+        if (ox < 0 || ox >= cols) continue;
+        for (let j = head[oy * cols + ox]; j >= 0; j = next[j]) {
+          if (j === i) continue;
+          const dx = x[j] - xi, dy = y[j] - yi, d2 = dx * dx + dy * dy;
+          if (d2 > R2) continue;
+          n++; ax += vx[j]; ay += vy[j]; px += dx; py += dy;
+          if (d2 < SEP2) { const k = 1 / (d2 + 1); fx_ -= dx * k; fy_ -= dy * k; }
+          if (d2 < PAN2 && pan[j] > pm) pm = pan[j];
+          if (n >= NMAX) break outer;
+        }
+      }
+    }
+    if (n > 0) {
+      vxi += (ax / n - vxi) * .07 * s + px / n * .0035 * s + fx_ * 1.6 * s;
+      vyi += (ay / n - vyi) * .07 * s + py / n * .0035 * s + fy_ * 1.6 * s;
+    }
+    // loners and the whole flock lean toward the attractor
+    const dxT = tx - xi, dyT = ty - yi, dT = Math.hypot(dxT, dyT) + 1, pull = (n < 4 ? .07 : .018) * s;
+    vxi += dxT / dT * pull; vyi += dyT / dT * pull;
+    // predators
+    let hp = 0;
+    for (const h of hawks) {
+      const dx = xi - h[0], dy = yi - h[1], d2 = dx * dx + dy * dy, r = h[2];
+      if (d2 < r * r) {
+        const d = Math.sqrt(d2) + .01, f = 1 - d / r;
+        vxi += dx / d * f * f * 1.1 * h[3] * s; vyi += dy / d * f * f * 1.1 * h[3] * s;
+        if (f > hp) hp = f * h[3];
+      }
+    }
+    // soft walls; the reeds are the floor
+    const m = 90, floor = horizon - 36;
+    if (xi < m) vxi += (m - xi) / m * .35 * s; else if (xi > W - m) vxi -= (xi - (W - m)) / m * .35 * s;
+    if (yi < m) vyi += (m - yi) / m * .35 * s; else if (yi > floor - m) vyi -= (yi - (floor - m)) / m * .45 * s;
+    // panic wave: hunted birds flare, neighbours catch it a frame at a time
+    const p = Math.max(hp, pm * .9, pan[i] * .955);
+    pan2[i] = p;
+    const maxS = 3.9 + p * 3.4, minS = 2.3;
+    let sv = Math.hypot(vxi, vyi) || 1;
+    if (sv > maxS) { vxi *= maxS / sv; vyi *= maxS / sv; sv = maxS; }
+    else if (sv < minS) { vxi *= minS / sv; vyi *= minS / sv; sv = minS; }
+    vx[i] = vxi; vy[i] = vyi;
+    x[i] = xi + vxi * s; y[i] = yi + vyi * s;
+    sx += x[i]; sy += y[i]; sp += sv; pp += p;
+  }
+  [pan, pan2] = [pan2, pan];
+  cx = sx / N; cy = sy / N; avgSpeed = sp / N; avgPan = pp / N;
+
+  // the falcon
+  if (falcon.on) {
+    falcon.x += falcon.vx * s; falcon.y += falcon.vy * s;
+    falcon.trail.push([falcon.x, falcon.y]); if (falcon.trail.length > 26) falcon.trail.shift();
+    if (falcon.x < -260 || falcon.x > W + 260 || falcon.y < -260 || falcon.y > H + 260) falcon.on = false;
+  } else if (t > falcon.nextAt && !(ptr.seen && performance.now() - ptr.last < 4000)) {
+    const fromLeft = Math.random() < .5;
+    falcon.x = fromLeft ? -180 : W + 180; falcon.y = Math.random() * H * .4 + 40;
+    const a = Math.atan2(cy - falcon.y, cx - falcon.x), v = 7.2;
+    falcon.vx = Math.cos(a) * v; falcon.vy = Math.sin(a) * v; falcon.on = true; falcon.trail = [];
+    falcon.nextAt = t + 14 + Math.random() * 10; screech();
+  }
+}
+
+// ---------- drawing ----------
+function drawHawk(px, py, ang, size, flap, col) {
+  fx.save(); fx.translate(px, py); fx.rotate(ang); fx.fillStyle = col;
+  const w = size * (.55 + .45 * Math.sin(flap));
+  fx.beginPath(); fx.moveTo(size * 1.1, 0);
+  fx.quadraticCurveTo(0, -w * 1.7, -size * .5, -w * 1.5); fx.lineTo(-size * .2, 0);
+  fx.lineTo(-size * .5, w * 1.5); fx.quadraticCurveTo(0, w * 1.7, size * 1.1, 0); fx.fill(); fx.restore();
+}
+function draw(t, sky) {
+  fx.clearRect(0, 0, W, H);
+  const k = smooth(.45, .8, sky.night);
+  const base = [lerp(20, 205, k), lerp(14, 218, k), lerp(32, 255, k)];
+  fx.lineCap = 'round';
+  // pass 1: calm birds. Pass 2: alarmed birds, brighter and longer.
+  fx.strokeStyle = rgb(base, .78); fx.lineWidth = 1.5; fx.beginPath();
+  for (let i = 0; i < N; i++) {
+    if (pan[i] > .22) continue;
+    const L = (1.7 + .45 * Math.sin(t * 15 + i * 1.7)) , X = x[i], Y = y[i];
+    fx.moveTo(X, Y); fx.lineTo(X - vx[i] * L, Y - vy[i] * L);
+  }
+  fx.stroke();
+  const hot = k > .5 ? [255, 190, 150] : [255, 232, 190];
+  fx.strokeStyle = rgb(k > .5 ? hot : [90, 30, 60], .9); fx.lineWidth = 1.9; fx.beginPath();
+  for (let i = 0; i < N; i++) {
+    if (pan[i] <= .22) continue;
+    const L = 2.3 + pan[i] * 1.8, X = x[i], Y = y[i];
+    fx.moveTo(X, Y); fx.lineTo(X - vx[i] * L, Y - vy[i] * L);
+  }
+  fx.stroke();
+  const hc = rgb(k > .5 ? [240, 244, 255] : [12, 8, 20], .95);
+  if (falcon.on) {
+    fx.strokeStyle = rgb(base, .25); fx.lineWidth = 1.2; fx.beginPath();
+    falcon.trail.forEach((p, i) => i ? fx.lineTo(p[0], p[1]) : fx.moveTo(p[0], p[1])); fx.stroke();
+    drawHawk(falcon.x, falcon.y, Math.atan2(falcon.vy, falcon.vx), 15, t * 9, hc);
+  }
+  if (ptr.seen && (ptr.down || performance.now() - ptr.last < 2500)) {
+    drawHawk(ptr.x, ptr.y, Math.atan2(cy - ptr.y, cx - ptr.x), ptr.down ? 17 : 12, t * (ptr.down ? 16 : 7), hc);
+  }
+}
+
+// ---------- sound ----------
+let ac, nGain, nFilt, soundOn = false;
+function startAudio() {
+  if (ac) return;
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const len = ac.sampleRate * 3, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = .997 * b0 + w * .029; b1 = .985 * b1 + w * .032; b2 = .95 * b2 + w * .048; d[i] = (b0 + b1 + b2 + w * .05) * 3.2; }
+    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    nFilt = ac.createBiquadFilter(); nFilt.type = 'bandpass'; nFilt.frequency.value = 800; nFilt.Q.value = .6;
+    nGain = ac.createGain(); nGain.gain.value = 0;
+    src.connect(nFilt); nFilt.connect(nGain); nGain.connect(ac.destination); src.start();
+  } catch (e) { ac = null; }
+}
+function updateAudio() {
+  if (!ac) return;
+  const g = soundOn ? .03 + avgPan * .55 + (avgSpeed - 2.5) * .03 : 0;
+  nGain.gain.setTargetAtTime(clamp(g, 0, .5), ac.currentTime, .15);
+  nFilt.frequency.setTargetAtTime(500 + avgSpeed * 180 + avgPan * 2400, ac.currentTime, .2);
+}
+function screech() {
+  if (!ac || !soundOn) return;
+  const o = ac.createOscillator(), g = ac.createGain(), now = ac.currentTime;
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(2600, now); o.frequency.exponentialRampToValueAtTime(1500, now + .9);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(.015, now + .1); g.gain.exponentialRampToValueAtTime(.0001, now + 1);
+  o.connect(g); g.connect(ac.destination); o.start(now); o.stop(now + 1.05);
+}
+
+// ---------- input ----------
+function setPtr(e) { ptr.x = e.clientX; ptr.y = e.clientY; ptr.seen = true; ptr.last = performance.now(); }
+fg.addEventListener('pointermove', e => { setPtr(e); hideHint(); });
+fg.addEventListener('pointerdown', e => { setPtr(e); ptr.down = true; fg.setPointerCapture?.(e.pointerId); hideHint(); });
+const up = () => { ptr.down = false; ptr.last = performance.now(); };
+fg.addEventListener('pointerup', up); fg.addEventListener('pointercancel', up);
+fg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ptr.last = 0; });
+let hintGone = false;
+function hideHint() { if (hintGone) return; hintGone = true; setTimeout(() => $('hint').classList.add('gone'), 3000); }
+setTimeout(() => $('hint').classList.add('gone'), 14000);
+$('snd').addEventListener('click', e => {
+  soundOn = !soundOn; e.currentTarget.setAttribute('aria-pressed', soundOn); if (soundOn) { startAudio(); ac?.resume(); }
+});
+$('skip').addEventListener('click', () => { phaseTarget = Math.floor(phase * KEYS.length + 1) / KEYS.length + .02; });
+addEventListener('keydown', e => { if (e.key === 'n') $('skip').click(); if (e.key === 's') $('snd').click(); });
+let phaseTarget = null;
+addEventListener('resize', resize);
+
+// ---------- loop ----------
+let last = performance.now(), t = 0, frames = 0, fpsT = 0, fps = 60, bgT = 0, sky = skyState();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1); last = now; t += dt;
+  const s = clamp(dt * 60, .25, 2);
+  if (!qs.has('t')) phase += dt / CYCLE;
+  if (phaseTarget !== null) { phase += (phaseTarget - phase) * Math.min(1, dt * 2.5); if (Math.abs(phaseTarget - phase) < .002) phaseTarget = null; }
+  if (now - bgT > 90) { sky = drawSky(t); bgT = now; $('phase').textContent = sky.name; }
+  step(s, t); draw(t, sky); updateAudio();
+  frames++; fpsT += dt;
+  if (fpsT > .5) { fps = frames / fpsT; frames = 0; fpsT = 0;
+    $('stats').innerHTML = `${N.toLocaleString()} birds<br>${fps.toFixed(0)} fps`; window.__fps = fps; }
+  requestAnimationFrame(frame);
+}
+resize();
+window.__murmur = { get panic() { return avgPan; }, get speed() { return avgSpeed; }, get n() { return N; }, hawk: (px, py) => { ptr.x = px; ptr.y = py; ptr.seen = true; ptr.down = true; ptr.last = performance.now(); } };
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

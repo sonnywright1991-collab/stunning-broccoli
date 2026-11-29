@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Xenosphere</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a full-bleed tide pool you watch. Log top-left, specimen panel top-right, tools along the bottom. */
+:root {
+  --void: #04060f;
+  --ink: #d9f5ee;
+  --dim: rgba(217, 245, 238, .55);
+  --line: rgba(120, 255, 220, .16);
+  --glass: rgba(6, 12, 24, .62);
+  --flora: #5dffb0;
+  --grazer: #52d7ff;
+  --hunter: #ff5a7a;
+  --hot: #ffd36b;
+  --head: "Space Grotesk", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--void); color: var(--ink); overflow: hidden; }
+body { font: 13px/1.4 var(--mono); user-select: none; -webkit-user-select: none; touch-action: none; }
+#world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+.hud { position: fixed; pointer-events: none; }
+.hud > * { pointer-events: auto; }
+.tl { top: max(16px, env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); width: min(340px, calc(100% - 32px)); }
+.tr { top: max(16px, env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); width: 248px; }
+.bc { bottom: max(14px, env(safe-area-inset-bottom, 0px)); left: 0; right: 0; display: flex; justify-content: center; padding: 0 12px; }
+h1 { margin: 0; font: 600 1.7rem/1 var(--head); letter-spacing: .02em; text-shadow: 0 0 24px rgba(93,255,176,.35); }
+.sub { margin: 5px 0 12px; color: var(--dim); letter-spacing: .14em; text-transform: uppercase; font-size: .68rem; }
+#log { display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.ev { font-size: .74rem; padding: 5px 9px; border-left: 2px solid var(--flora); background: linear-gradient(90deg, rgba(4,8,18,.82), rgba(4,8,18,.35)); animation: in .5s ease both; transition: opacity 2s; }
+.ev.k-hunter { border-color: var(--hunter); } .ev.k-grazer { border-color: var(--grazer); } .ev.k-hot { border-color: var(--hot); }
+.ev.old { opacity: .45; }
+@keyframes in { from { opacity: 0; transform: translateX(-8px); } }
+.card { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding: 12px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.stat b { display: block; font: 600 1.25rem/1.1 var(--head); font-variant-numeric: tabular-nums; }
+.stat span { font-size: .64rem; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.c-flora b { color: var(--flora); } .c-grazer b { color: var(--grazer); } .c-hunter b { color: var(--hunter); }
+#graph { width: 100%; height: 64px; display: block; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.card + .card { margin-top: 10px; }
+#spec h2 { margin: 0; font: 600 1rem/1.2 var(--head); }
+#spec .role { color: var(--dim); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; }
+#spec .row { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+#port { width: 76px; height: 76px; flex: none; background: radial-gradient(circle, rgba(255,255,255,.05), transparent 70%); }
+.bar { display: grid; grid-template-columns: 54px 1fr 30px; gap: 8px; align-items: center; font-size: .66rem; color: var(--dim); margin-top: 3px; }
+.bar i { display: block; height: 4px; background: rgba(255,255,255,.08); position: relative; }
+.bar i::after { content: ""; position: absolute; inset: 0; width: var(--v); background: var(--c, var(--flora)); }
+.bar em { font-style: normal; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hint { color: var(--dim); font-size: .72rem; }
+.bar-tools { display: flex; gap: 6px; padding: 6px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); flex-wrap: wrap; justify-content: center; }
+.sep { width: 1px; background: var(--line); margin: 2px 4px; }
+button { font: 500 .72rem var(--mono); letter-spacing: .06em; color: var(--ink); background: transparent; border: 1px solid transparent; padding: 8px 11px; cursor: pointer; }
+button:hover { border-color: var(--line); }
+button:focus-visible { outline: 2px solid var(--flora); outline-offset: 1px; }
+button[aria-pressed="true"] { background: rgba(93,255,176,.14); border-color: rgba(93,255,176,.55); color: var(--flora); }
+@media (max-width: 720px) { .tr { width: 190px; } #graph, .hint { display: none; } .bar { grid-template-columns: 44px 1fr 28px; } #log .ev:nth-child(n+3) { display: none; } }
+@media (max-width: 480px) { .tr { top: auto; bottom: 108px; } }
+@media (prefers-reduced-motion: reduce) { .ev { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="world" aria-label="A simulated alien ecosystem: glowing creatures hunting and grazing"></canvas>
+
+<div class="hud tl">
+  <h1>Xenosphere</h1>
+  <p class="sub" id="clock">tidepool K-7 · cycle 0</p>
+  <div id="log"></div>
+</div>
+
+<div class="hud tr">
+  <div class="card">
+    <div class="stats">
+      <div class="stat c-grazer"><b id="nG">0</b><span>Grazers</span></div>
+      <div class="stat c-hunter"><b id="nH">0</b><span>Hunters</span></div>
+      <div class="stat c-flora"><b id="nF">0</b><span>Flora</span></div>
+      <div class="stat"><b id="nS">0</b><span>Clades</span></div>
+    </div>
+    <canvas id="graph" width="440" height="128"></canvas>
+  </div>
+  <div class="card" id="spec"><div class="hint">Select a creature to read its genome.</div></div>
+</div>
+
+<div class="hud bc">
+  <div class="bar-tools" role="toolbar" aria-label="Tools">
+    <button type="button" data-tool="inspect" aria-pressed="true">1 Inspect</button>
+    <button type="button" data-tool="bloom" aria-pressed="false">2 Bloom</button>
+    <button type="button" data-tool="seed" aria-pressed="false">3 Seed life</button>
+    <button type="button" data-tool="meteor" aria-pressed="false">4 Meteor</button>
+    <span class="sep"></span>
+    <button type="button" data-speed="0" aria-pressed="false" title="Space">Pause</button>
+    <button type="button" data-speed="1" aria-pressed="true">1×</button>
+    <button type="button" data-speed="3" aria-pressed="false">3×</button>
+    <button type="button" data-speed="8" aria-pressed="false">8×</button>
+    <span class="sep"></span>
+    <button type="button" id="mut" aria-pressed="false" title="Raise the mutation rate">Mutagen</button>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2, R = Math.random;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const cv = $('world'), cx = cv.getContext('2d');
+const gcv = $('graph'), gx = gcv.getContext('2d');
+const qs = new URLSearchParams(location.search);
+
+let W = 0, H = 0, DPR = 1, cols = 3, rows = 3, cw = 1, ch = 1, grid = [];
+let creatures = [], plants = [], rings = [], steps = 0, time = 0, speedMul = 1, tool = 'inspect', mutScale = 1;
+let nextId = 1, selected = null, bgImg = null;
+const hist = [];
+const flags = { predator: false, reintroAt: 0, boom: 0, panspermia: 0 };
+
+// ---------- names ----------
+const SYL = ['zy','vor','ael','kre','mu','shi','thra','nix','oru','pha','lum','quo','vex','ia','dre','sol'];
+const CLADE_NAMES = Array.from({ length: 9 }, (_, i) => SYL[(i * 5 + 3) % 16] + SYL[(i * 7 + 1) % 16] + SYL[(i * 3 + 9) % 16]).map(s => s[0].toUpperCase() + s.slice(1));
+const hueBin = h => Math.floor((((h % 360) + 360) % 360) / 40) % 9;
+const hueDist = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+// ---------- genome ----------
+function randomGenome(hunter) {
+  return {
+    speed: hunter ? 1.5 + R() * .7 : .9 + R() * .9, sense: hunter ? 110 + R() * 70 : 80 + R() * 70, size: hunter ? 8 + R() * 3 : 4.5 + R() * 3,
+    hue: hunter ? 340 + R() * 40 : R() * 360, diet: hunter ? .8 + R() * .15 : R() * .15, tent: 3 + (R() * 4 | 0),
+  };
+}
+function mutate(g) {
+  const m = .09 * mutScale, f = (v, lo, hi) => clamp(v * (1 + (R() * 2 - 1) * m), lo, hi);
+  const n = {
+    speed: f(g.speed, .5, 3), sense: f(g.sense, 40, 240), size: f(g.size, 3, 16),
+    hue: (g.hue + (R() * 2 - 1) * 12 * mutScale + 360) % 360,
+    diet: clamp(g.diet + (R() * 2 - 1) * .07 * mutScale, 0, 1), tent: g.tent,
+  };
+  if (R() < .18 * mutScale) n.tent = clamp(g.tent + (R() < .5 ? -1 : 1), 2, 8);
+  return n;
+}
+const maxE = g => 40 + g.size * 9;
+function spawnCreature(x, y, g, gen = 1, e) {
+  const c = { id: nextId++, x, y, a: R() * TAU, wa: 0, g, gen, age: 0, ph: R() * TAU, dead: false, kills: 0, kids: 0 };
+  c.e = e ?? maxE(g) * .6; creatures.push(c); return c;
+}
+const isHunter = c => c.g.diet > .5;
+const cladeName = g => CLADE_NAMES[hueBin(g.hue)];
+
+// ---------- world ----------
+const wrapD = (d, L) => d > L / 2 ? d - L : d < -L / 2 ? d + L : d;
+const plantCap = () => Math.floor(W * H / 2300);
+function cellIdx(o) { return clamp((o.y / ch) | 0, 0, rows - 1) * cols + clamp((o.x / cw) | 0, 0, cols - 1); }
+function addPlant(x, y, e) { plants.push({ x: (x + W) % W, y: (y + H) % H, e: e ?? 16 + R() * 14, ph: R() * TAU, h: R() < .7 ? 150 : 178, dead: false }); }
+function bloom(x, y, n, r) { for (let i = 0; i < n; i++) { const a = R() * TAU, d = Math.sqrt(R()) * r; addPlant(x + Math.cos(a) * d, y + Math.sin(a) * d, 14 + R() * 14); } }
+
+function resize() {
+  DPR = Math.min(devicePixelRatio || 1, 1.5); W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cols = Math.max(3, Math.floor(W / 64)); rows = Math.max(3, Math.floor(H / 64)); cw = W / cols; ch = H / rows;
+  grid = Array.from({ length: cols * rows }, () => []);
+  for (const o of creatures) { o.x = (o.x + W) % W; o.y = (o.y + H) % H; }
+  buildBackground();
+}
+function populate() {
+  const area = W * H / (1280 * 720);
+  for (let i = 0; i < 260 * area; i++) addPlant(R() * W, R() * H, 10 + R() * 18);
+  for (let k = 0; k < 3; k++) {
+    const px = R() * W, py = R() * H, hue = R() * 360;
+    for (let i = 0; i < 24 * Math.min(area, 1.6); i++) {
+      const g = randomGenome(false); g.hue = (hue + (R() - .5) * 40 + 360) % 360;
+      spawnCreature((px + (R() - .5) * 200 + W) % W, (py + (R() - .5) * 200 + H) % H, g);
+    }
+  }
+}
+
+// ---------- simulation ----------
+function step() {
+  steps++; time = steps / 60;
+  for (const g of grid) g.length = 0;
+  for (const p of plants) grid[cellIdx(p)].push(p);
+  for (const c of creatures) grid[cellIdx(c)].push(c);
+
+  const born = [];
+  for (const c of creatures) {
+    if (c.dead) continue;
+    const g = c.g, hunter = g.diet > .5, rx = Math.min(Math.ceil(g.sense / cw), (cols - 1) >> 1), ry = Math.min(Math.ceil(g.sense / ch), (rows - 1) >> 1);
+    const gx0 = clamp((c.x / cw) | 0, 0, cols - 1), gy0 = clamp((c.y / ch) | 0, 0, rows - 1);
+    let target = null, td = g.sense * g.sense, threat = null, hd = td, tdx = 0, tdy = 0, hdx = 0, hdy = 0;
+    for (let oy = -ry; oy <= ry; oy++) {
+      const row = ((gy0 + oy + rows) % rows) * cols;
+      for (let ox = -rx; ox <= rx; ox++) {
+        const cell = grid[row + (gx0 + ox + cols) % cols];
+        for (let k = 0; k < cell.length; k++) {
+          const o = cell[k]; if (o === c || o.dead) continue;
+          const dx = wrapD(o.x - c.x, W), dy = wrapD(o.y - c.y, H), d2 = dx * dx + dy * dy;
+          if (o.g === undefined) {
+            if (!hunter && d2 < td) { td = d2; target = o; tdx = dx; tdy = dy; }
+          } else {
+            const og = o.g, far = hueDist(g.hue, og.hue) > 25;
+            if (hunter) { if (far && og.size < g.size * 1.2 && d2 < td) { td = d2; target = o; tdx = dx; tdy = dy; } }
+            else if (og.diet > .5 && far && og.size >= g.size * .8 && d2 < hd) { hd = d2; threat = o; hdx = dx; hdy = dy; }
+          }
+        }
+      }
+    }
+    let desired, sprint = 1;
+    if (threat) { desired = Math.atan2(-hdy, -hdx); sprint = 1.35; }
+    else if (target) { desired = Math.atan2(tdy, tdx); if (hunter) sprint = 1.45; }
+    else { c.wa += (R() - .5) * .3; c.wa *= .96; desired = c.a + c.wa + (R() - .5) * .4; }
+    let da = ((desired - c.a + Math.PI * 3) % TAU) - Math.PI;
+    c.a += clamp(da, -.13, .13);
+    const me = maxE(g), v = g.speed * sprint * (.55 + .45 * clamp(c.e / me, 0, 1));
+    c.x = (c.x + Math.cos(c.a) * v + W) % W; c.y = (c.y + Math.sin(c.a) * v + H) % H;
+    c.e -= (g.size * .0055 + g.speed * g.speed * .016 + g.sense * .00014 + g.tent * .003) * sprint * sprint * (hunter ? .75 : 1);
+    c.age++;
+
+    if (target && td < Math.pow(g.size + (target.g ? target.g.size : 3) + 1, 2) * (hunter ? 1.1 : 1)) {
+      if (target.g) {
+        target.dead = true; target.killer = c; c.kills++;
+        c.e = Math.min(me * 1.2, c.e + (target.e * .7 + target.g.size * 5) * (.4 + g.diet * .6));
+      } else { target.dead = true; c.e = Math.min(me * 1.2, c.e + target.e * 1.35 * (1 - g.diet * 1.5 > 0 ? 1 - g.diet * 1.5 : 0)); }
+    }
+    if (c.e <= 0) { c.dead = true; c.starved = true; }
+    else if (c.e > me * .88 && c.age > 240 && creatures.length + born.length < 650) {
+      c.e *= .5; c.kids++;
+      const child = { id: nextId++, x: (c.x + (R() - .5) * 14 + W) % W, y: (c.y + (R() - .5) * 14 + H) % H, a: R() * TAU, wa: 0, g: mutate(g), gen: c.gen + 1, age: 0, ph: R() * TAU, dead: false, kills: 0, kids: 0, e: c.e };
+      born.push(child);
+    }
+  }
+  for (const c of creatures) if (c.dead && c.starved && plants.length < plantCap() * 1.2) addPlant(c.x, c.y, 10 + c.g.size * 2);
+  for (const c of born) creatures.push(c);
+  creatures = creatures.filter(c => !c.dead); plants = plants.filter(p => !p.dead);
+
+  // flora: grows, seeds near itself, with a few random seeds
+  const cap = plantCap(), rate = clamp((cap - plants.length) / cap, 0, 1) * .85;
+  for (let sp = 0; sp < 2; sp++) if (R() < rate) {
+    if (plants.length && R() < .75) { const p = plants[(R() * plants.length) | 0]; const a = R() * TAU, d = 20 + R() * 40; addPlant(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d); }
+    else addPlant(R() * W, R() * H);
+  }
+  for (const p of plants) if (p.e < 40) p.e += .03;
+  for (const r of rings) r.life--;
+  rings = rings.filter(r => r.life > 0);
+
+  // emergent events, written down as they happen
+  if (steps % 30 === 0) watch();
+}
+function counts() {
+  let g = 0, h = 0; for (const c of creatures) c.g.diet > .5 ? h++ : g++;
+  return { g, h, f: plants.length };
+}
+function watch() {
+  const { g, h } = counts();
+  if (g + h < 8 && time - flags.panspermia > 10) {
+    flags.panspermia = time; log('Panspermia: spores from a passing comet seed new life.', 'hot');
+    for (let i = 0; i < 26; i++) spawnCreature(R() * W, R() * H, randomGenome(false)); for (let i = 0; i < 3; i++) spawnCreature(R() * W, R() * H, randomGenome(true));
+  }
+  if (!flags.predator && h === 0 && time > 25) {
+    for (let i = 0; i < 5; i++) spawnCreature(R() * W, R() * H, randomGenome(true));
+    log('A hunter species drifts in from the deep.', 'hunter'); flags.predator = true; return;
+  }
+  if (!flags.predator && h > 0) { flags.predator = true; log('A hunter lineage is stalking the grazers.', 'hunter'); }
+  if (flags.predator && h === 0 && !flags.reintroAt && g > 20) {
+    flags.reintroAt = time + 30; log('The last hunter has starved. The grazers inherit the pool.', 'grazer');
+  }
+  if (flags.reintroAt && time > flags.reintroAt) {
+    flags.reintroAt = 0;
+    if (h === 0) { for (let i = 0; i < 4; i++) spawnCreature(R() * W, R() * H, randomGenome(true)); log('A hunter from another pool drifts in on the current.', 'hunter'); }
+  }
+  if (g > flags.boom + 140 && g > 220) { flags.boom = g; log(`Grazer boom: ${g} and climbing.`, 'grazer'); }
+  if (g < flags.boom * .5) flags.boom = g;
+  if (time > 45 && Math.floor(time) % 70 === 0 && steps % 60 === 0) { const x = R() * W, y = R() * H; bloom(x, y, 60, 120); log('Aurora bloom: a patch of flora erupts.', 'flora'); }
+}
+
+// ---------- drawing ----------
+const hs = (h, s, l, a) => `hsla(${h | 0},${s}%,${l}%,${a})`;
+const sprites = {};
+function sprite(h, s = 95, l = 60) {
+  const k = h + ':' + s + ':' + l; if (sprites[k]) return sprites[k];
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, hs(h, s, l, .8)); g.addColorStop(.3, hs(h, s, l, .24)); g.addColorStop(1, hs(h, s, l, 0));
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return sprites[k] = c;
+}
+function buildBackground() {
+  bgImg = document.createElement('canvas'); bgImg.width = Math.ceil(W); bgImg.height = Math.ceil(H);
+  const b = bgImg.getContext('2d'); b.fillStyle = '#04060f'; b.fillRect(0, 0, W, H);
+  const rnd = (() => { let s = 11; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
+  const cols_ = [[160, 70, 14], [265, 70, 16], [195, 80, 12], [320, 60, 12]];
+  for (let i = 0; i < 14; i++) {
+    const [h, s, l] = cols_[i % 4], x = rnd() * W, y = rnd() * H, r = (.18 + rnd() * .3) * Math.max(W, H);
+    const g = b.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, hs(h, s, l, .55)); g.addColorStop(1, hs(h, s, l, 0));
+    b.fillStyle = g; b.fillRect(0, 0, W, H);
+  }
+  for (let i = 0; i < 260; i++) { b.fillStyle = `rgba(190,255,235,${.05 + rnd() * .22})`; b.fillRect(rnd() * W, rnd() * H, 1.2, 1.2); }
+}
+function drawAlien(x0, c, x, y, scale, t) {
+  const g = c.g, s = g.size * scale, hb = Math.round(g.hue / 10) * 10 % 360, hunter = g.diet > .5;
+  x0.globalCompositeOperation = 'lighter';
+  x0.drawImage(sprite(hb), x - s * 2.6, y - s * 2.6, s * 5.2, s * 5.2);
+  // tentacles trail behind the heading
+  const n = g.tent, len = s * (1.7 + g.speed * .55), w = Math.max(1, s * .16);
+  x0.strokeStyle = hs(hb, 90, 62, .6); x0.lineWidth = w; x0.lineCap = 'round'; x0.beginPath();
+  const ca = Math.cos(c.a), sa = Math.sin(c.a);
+  for (let i = 0; i < n; i++) {
+    const off = (i - (n - 1) / 2) * .42, a = c.a + Math.PI + off, dx = Math.cos(a), dy = Math.sin(a), px = -dy, py = dx;
+    let bx = x + dx * s * .8, by = y + dy * s * .8; x0.moveTo(bx, by);
+    for (let k = 1; k <= 3; k++) {
+      const sw = Math.sin(t * 4.2 * (.6 + g.speed * .3) + c.ph + i * .9 + k * .9) * s * .38 * k;
+      x0.lineTo(x + dx * (s * .8 + len * k / 3) + px * sw, y + dy * (s * .8 + len * k / 3) + py * sw);
+    }
+  }
+  x0.stroke();
+  // body
+  x0.fillStyle = hs(hb, 85, 58, .92); x0.beginPath(); x0.arc(x, y, s, 0, TAU); x0.fill();
+  x0.fillStyle = hs(hb + 30, 100, 82, .9); x0.beginPath(); x0.arc(x - ca * s * .12, y - sa * s * .12, s * .45, 0, TAU); x0.fill();
+  if (hunter) {
+    x0.strokeStyle = hs(350, 100, 62, .55 + g.diet * .4); x0.lineWidth = Math.max(1, s * .14);
+    x0.beginPath();
+    for (let i = -2; i <= 2; i++) { const a = c.a + i * .5, r1 = s * 1.05, r2 = s * (1.65 - Math.abs(i) * .18); x0.moveTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); x0.lineTo(x + Math.cos(a) * r2, y + Math.sin(a) * r2); }
+    x0.stroke();
+  }
+  const ex = x + ca * s * .6, ey = y + sa * s * .6;
+  x0.fillStyle = hunter ? 'rgba(255,60,60,1)' : 'rgba(235,255,255,.95)'; x0.beginPath(); x0.arc(ex, ey, Math.max(1, s * .2), 0, TAU); x0.fill();
+  x0.globalCompositeOperation = 'source-over';
+}
+function draw() {
+  cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = .26; cx.drawImage(bgImg, 0, 0, W, H); cx.globalAlpha = 1;
+  cx.globalCompositeOperation = 'lighter';
+  for (const p of plants) {
+    const pulse = .75 + .25 * Math.sin(time * 2 + p.ph), r = 3 + p.e * .22;
+    cx.globalAlpha = (.35 + p.e / 60) * pulse; cx.drawImage(sprite(p.h, 100, 58), p.x - r * 1.8, p.y - r * 1.8, r * 3.6, r * 3.6);
+  }
+  cx.globalAlpha = 1;
+  for (const c of creatures) drawAlien(cx, c, c.x, c.y, 1, time);
+  cx.globalCompositeOperation = 'source-over';
+  for (const r of rings) {
+    const k = 1 - r.life / r.max; cx.strokeStyle = `rgba(255,${190 - k * 90 | 0},120,${(1 - k) * .9})`; cx.lineWidth = 3 * (1 - k) + 1;
+    cx.beginPath(); cx.arc(r.x, r.y, r.r * k, 0, TAU); cx.stroke();
+  }
+  if (selected && !selected.dead) {
+    const r = selected.g.size * 2.6 + 6 + Math.sin(time * 5) * 1.5;
+    cx.strokeStyle = 'rgba(255,255,255,.85)'; cx.lineWidth = 1; cx.setLineDash([4, 5]); cx.beginPath(); cx.arc(selected.x, selected.y, r, 0, TAU); cx.stroke(); cx.setLineDash([]);
+    cx.strokeStyle = 'rgba(255,255,255,.15)'; cx.beginPath(); cx.arc(selected.x, selected.y, selected.g.sense, 0, TAU); cx.stroke();
+  }
+  if (ptr.in && tool !== 'inspect') {
+    const rr = tool === 'meteor' ? 110 : tool === 'bloom' ? 70 : 12;
+    cx.strokeStyle = tool === 'meteor' ? 'rgba(255,160,90,.7)' : 'rgba(93,255,176,.6)'; cx.lineWidth = 1; cx.beginPath(); cx.arc(ptr.x, ptr.y, rr, 0, TAU); cx.stroke();
+  }
+}
+
+// ---------- UI ----------
+const logEl = $('log');
+function log(msg, kind = 'flora') {
+  const d = document.createElement('div'); d.className = 'ev k-' + kind;
+  d.textContent = `${fmtTime()}  ${msg}`; logEl.prepend(d);
+  [...logEl.children].forEach((el, i) => { el.classList.toggle('old', i > 1); if (i > 4) el.remove(); });
+}
+const fmtTime = () => `C${(time / 60 + 1).toFixed(1)}`;
+function drawGraph() {
+  const w = gcv.width, h = gcv.height; gx.clearRect(0, 0, w, h);
+  if (hist.length < 2) return;
+  const mx = Math.max(10, ...hist.map(s => Math.max(s.g, s.h)));
+  const fm = Math.max(10, ...hist.map(s => s.f));
+  const line = (key, col, max, fill) => {
+    gx.beginPath(); hist.forEach((s, i) => { const x = i / (hist.length - 1) * w, y = h - 4 - (s[key] / max) * (h - 12); i ? gx.lineTo(x, y) : gx.moveTo(x, y); });
+    gx.strokeStyle = col; gx.lineWidth = 2; gx.stroke();
+    if (fill) { gx.lineTo(w, h); gx.lineTo(0, h); gx.closePath(); gx.fillStyle = fill; gx.fill(); }
+  };
+  line('f', 'rgba(93,255,176,.55)', fm, 'rgba(93,255,176,.08)'); line('g', '#52d7ff', mx); line('h', '#ff5a7a', mx);
+}
+function clades() {
+  const m = new Map(); for (const c of creatures) { const k = hueBin(c.g.hue) * 2 + (c.g.diet > .5 ? 1 : 0); m.set(k, (m.get(k) || 0) + 1); }
+  let n = 0; for (const v of m.values()) if (v >= 4) n++; return n;
+}
+function updateStats() {
+  const k = counts(); $('nG').textContent = k.g; $('nH').textContent = k.h; $('nF').textContent = k.f; $('nS').textContent = clades();
+  hist.push(k); if (hist.length > 220) hist.shift(); drawGraph();
+  $('clock').textContent = `tidepool K-7 · cycle ${(time / 60 + 1).toFixed(1)} · gen ${creatures.reduce((m, c) => Math.max(m, c.gen), 0)}`;
+}
+const portrait = $('port');
+function bar(label, v, max, color, text) { return `<div class="bar">${label}<i style="--v:${clamp(v / max, 0, 1) * 100}%;--c:${color}"></i><em>${text}</em></div>`; }
+let specId = -1;
+function renderSpec() {
+  const el = $('spec');
+  if (!selected) { if (specId !== 0) { el.innerHTML = '<div class="hint">Select a creature to read its genome.</div>'; specId = 0; } return; }
+  const c = selected, g = c.g;
+  if (specId !== c.id) {
+    el.innerHTML = `<div class="row"><canvas id="port" width="152" height="152"></canvas><div><h2 id="sn"></h2><div class="role" id="sr"></div><div class="role" id="sl"></div></div></div><div id="sb"></div>`;
+    specId = c.id;
+  }
+  $('sn').textContent = cladeName(g) + ' ' + String(c.id).padStart(3, '0');
+  $('sr').textContent = c.dead ? 'specimen lost' : (g.diet > .5 ? 'hunter' : 'grazer');
+  $('sl').textContent = `gen ${c.gen} · age ${(c.age / 60).toFixed(0)}s · ${c.kills ? c.kills + ' kills · ' : ''}${c.kids} offspring`;
+  const hc = `hsl(${g.hue | 0},90%,62%)`;
+  $('sb').innerHTML = bar('speed', g.speed, 3, hc, g.speed.toFixed(1)) + bar('sense', g.sense, 240, hc, g.sense | 0) + bar('size', g.size, 16, hc, g.size.toFixed(1)) +
+    bar('limbs', g.tent, 8, hc, g.tent) + bar('diet', g.diet, 1, '#ff5a7a', (g.diet * 100 | 0) + '%') + bar('energy', clamp(c.e, 0, maxE(g)), maxE(g), '#ffd36b', c.e | 0);
+  const p = $('port').getContext('2d'); p.clearRect(0, 0, 152, 152); p.save(); p.translate(76, 76);
+  const sc = 76 / (g.size * 3.2), fake = { g, a: Math.PI * .1 + Math.sin(time) * .1, ph: c.ph };
+  drawAlien(p, fake, 0, 0, sc, time); p.restore();
+}
+
+// input
+const ptr = { x: 0, y: 0, in: false, down: false };
+function nearest(x, y) {
+  let best = null, bd = 1e9;
+  for (const c of creatures) { const dx = wrapD(c.x - x, W), dy = wrapD(c.y - y, H), d = Math.hypot(dx, dy) - c.g.size * 2; if (d < bd && d < 26) { bd = d; best = c; } }
+  return best;
+}
+function meteor(x, y) {
+  rings.push({ x, y, r: 130, life: 40, max: 40 }); let k = 0;
+  for (const c of creatures) if (Math.hypot(wrapD(c.x - x, W), wrapD(c.y - y, H)) < 110) { c.dead = true; k++; }
+  for (const p of plants) if (Math.hypot(wrapD(p.x - x, W), wrapD(p.y - y, H)) < 110) p.dead = true;
+  if (k > 5) log(`Meteor strike: ${k} creatures vaporised.`, 'hot');
+}
+function act(x, y, first) {
+  if (tool === 'inspect') { if (first) { selected = nearest(x, y); specId = -1; renderSpec(); } }
+  else if (tool === 'bloom') bloom(x, y, first ? 22 : 3, 60);
+  else if (tool === 'seed' && first) { const hunter = R() < .2; spawnCreature(x, y, randomGenome(hunter)); if (hunter) log('A hunter has been introduced.', 'hunter'); }
+  else if (tool === 'meteor' && first) meteor(x, y);
+}
+cv.addEventListener('pointerdown', e => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.in = true; ptr.down = true; cv.setPointerCapture?.(e.pointerId); act(ptr.x, ptr.y, true); });
+cv.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.in = true; if (ptr.down) act(ptr.x, ptr.y, false); });
+const rel = () => { ptr.down = false; }; cv.addEventListener('pointerup', rel); cv.addEventListener('pointercancel', rel);
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ptr.in = false; });
+function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t)); }
+function setSpeed(s) { speedMul = s; document.querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.speed === s)); }
+document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.speed)));
+$('mut').addEventListener('click', e => { mutScale = mutScale === 1 ? 3 : 1; e.currentTarget.setAttribute('aria-pressed', mutScale > 1); log(mutScale > 1 ? 'Mutagen released. Offspring will diverge faster.' : 'Mutagen cleared.', 'hot'); });
+addEventListener('keydown', e => {
+  if (e.key >= '1' && e.key <= '4') setTool(['inspect', 'bloom', 'seed', 'meteor'][e.key - 1]);
+  if (e.key === ' ') { e.preventDefault(); setSpeed(speedMul === 0 ? 1 : 0); }
+});
+addEventListener('resize', resize);
+
+// ---------- loop ----------
+let last = performance.now(), acc = 0, uiT = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1); last = now;
+  acc += dt * 60 * speedMul; let n = 0;
+  while (acc >= 1 && n < 12) { step(); acc--; n++; }
+  if (acc > 12) acc = 0;
+  draw();
+  uiT += dt; if (uiT > .5) { uiT = 0; updateStats(); }
+  renderSpec();
+  requestAnimationFrame(frame);
+}
+resize(); populate(); updateStats();
+log('Life stirs in tidepool K-7. Click a creature to study it.', 'flora');
+window.__sim = { step, counts, get creatures() { return creatures; }, get plants() { return plants; }, get time() { return time; }, get gen() { return creatures.reduce((m, c) => Math.max(m, c.gen), 0); }, watch };
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

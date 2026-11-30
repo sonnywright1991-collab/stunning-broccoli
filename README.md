@@ -60,3 +60,7 @@ A greedy bot (always buys the best payback) reaches Stone in ~8 min, Metal in ~1
 ## Files
 
 `index.html`, `style.css`, `src/data.js` (balance), `src/sim.js` (logic), `src/state.js` (saves), `src/format.js`, `src/render.js` (canvas), `src/ui.js` (DOM), `src/main.js` (loops), `tests/`.
+
+## Also in this repo
+
+[`companion/`](companion/README.md): a local-first AI companion that learns about you over time, with a page that shows everything it has learned.

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Companion</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <button class="icon-btn only-narrow" id="toggle-sessions" aria-label="Conversations">☰</button>
+    <div class="brand"><span class="dot" aria-hidden="true"></span><span id="name">Companion</span></div>
+    <div class="counts" id="counts"></div>
+    <button class="btn ghost" id="reflect-btn" title="Re-read finished conversations and tidy memory">Reflect now</button>
+    <button class="btn" id="memory-btn">What I learned</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sessions" id="sessions">
+      <button class="btn wide" id="new-btn">+ New conversation</button>
+      <ul id="session-list"></ul>
+    </aside>
+
+    <main class="chat">
+      <div class="messages" id="messages" aria-live="polite"></div>
+      <form class="composer" id="composer">
+        <textarea id="input" rows="1" placeholder="Say something…" autocomplete="off"></textarea>
+        <button class="btn" id="send" type="submit">Send</button>
+      </form>
+    </main>
+
+    <aside class="memory" id="memory" hidden>
+      <div class="memory-head">
+        <h2>What I learned</h2>
+        <button class="icon-btn" id="close-memory" aria-label="Close">✕</button>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button data-tab="facts" class="active">About you</button>
+        <button data-tab="skills">Skills</button>
+        <button data-tab="agenda">Follow-ups</button>
+        <button data-tab="journal">Journal</button>
+        <button data-tab="retired">Retired</button>
+      </nav>
+      <div class="tab-body" id="tab-body"></div>
+      <footer class="memory-foot">
+        <a href="/api/export" download="companion-export.json">Export everything</a>
+        <button class="link danger" id="wipe-btn">Erase all memory</button>
+      </footer>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

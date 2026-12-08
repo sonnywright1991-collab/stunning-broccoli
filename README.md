@@ -11,11 +11,19 @@ python3 -m http.server 8000     # any static server works (ES modules need http:
 # open http://localhost:8000
 ```
 
+## Standalone HTML
+
+Open `dist/tiny-colony.html` directly in a browser, without a server or dependencies.
+Rebuild it after source changes with `node tools/build-artifact.mjs`.
+To move an existing colony between browser origins or file locations, use Settings > Export save and Import save. Browser storage permissions vary for local files.
+
 ## Tests
 
 ```bash
 node tests/unit.mjs      # 14 pure-logic tests (costs, max-buy, prestige, offline, saves, formatting)
+node --test tests/regression.mjs  # Foreman scheduling, rounded prices, old save compatibility
 node tests/e2e.cjs       # real-browser run with Playwright/Chromium; writes screenshots to tests/shots/
+node tests/standalone.cjs  # in-memory Chromium checks of the rebuilt standalone HTML
 ```
 
 ## How to play

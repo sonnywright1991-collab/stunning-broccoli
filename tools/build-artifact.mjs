@@ -11,17 +11,26 @@ const css = read('style.css')
   .replace(/html, body \{/, 'html, body { margin: 0;')
   + `\nbody { padding-left: max(0px, env(safe-area-inset-left, 0px)); padding-right: max(0px, env(safe-area-inset-right, 0px)); }\n`
   + `.top, .layout { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }\n`;
-const out = `<title>Tiny Colony</title>
+const out = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tiny Colony</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 ${css}
 </style>
+</head>
+<body>
 ${body}
 <script>
 (() => {
 ${js}
 })();
 </script>
+</body>
+</html>
 `;
 fs.writeFileSync(new URL('../dist/tiny-colony.html', import.meta.url), out);
 console.log('wrote dist/tiny-colony.html', out.length, 'bytes');

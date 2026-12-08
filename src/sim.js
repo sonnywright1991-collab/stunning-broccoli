@@ -89,8 +89,9 @@ export function bulkCost(b, owned, k) {
 /** Largest k whose bulkCost fits in `budget`, via the closed form (no loops over k). */
 export function maxAffordable(b, owned, budget) {
   const first = b.base * Math.pow(GROWTH, owned);
-  if (!(budget >= first)) return 0;
-  let k = Math.floor(Math.log(1 + (budget * (GROWTH - 1)) / first) / Math.log(GROWTH));
+  // The actual one-building price is floored, including at exact-budget boundaries.
+  if (!(budget >= unitCost(b, owned))) return 0;
+  let k = Math.max(1, Math.floor(Math.log(1 + (budget * (GROWTH - 1)) / first) / Math.log(GROWTH)));
   while (k > 0 && bulkCost(b, owned, k) > budget) k--; // float-edge safety
   while (bulkCost(b, owned, k + 1) <= budget) k++;
   return k;
@@ -128,7 +129,7 @@ export function autoBuyCheapest(s) {
     const c = unitCost(b, s.b[b.id]);
     if (c < bestCost && s.res[b.costRes] >= c) { best = b; bestCost = c; }
   }
-  if (best) buyBuilding(s, best.id, 1);
+  return best ? buyBuilding(s, best.id, 1) : 0;
 }
 
 // ---- time --------------------------------------------------------------
@@ -139,12 +140,13 @@ export function step(s, dt) {
   for (const k of RES) addRes(s, k, r[k] * dt);
   if (s.u.u_foreman) {
     s.autoT += dt;
-    let guard = 5;
-    while (s.autoT >= AUTO_INTERVAL && guard-- > 0) {
-      s.autoT -= AUTO_INTERVAL;
-      autoBuyCheapest(s);
+    const due = Math.floor(s.autoT / AUTO_INTERVAL);
+    s.autoT %= AUTO_INTERVAL;
+    // Production has already been credited for this step. Once no purchase
+    // is affordable, the remaining scheduled attempts cannot succeed either.
+    for (let i = 0; i < due; i++) {
+      if (!autoBuyCheapest(s)) break;
     }
-    if (s.autoT > AUTO_INTERVAL) s.autoT = AUTO_INTERVAL;
   }
 }
 
